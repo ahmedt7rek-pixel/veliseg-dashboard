@@ -20,6 +20,7 @@ h2{font-size:16px;font-weight:700;margin:26px 0 10px}
 .kpi .l{color:var(--mut);font-size:12.5px}
 .kpi .v{font-size:23px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
 .kpi .u{font-size:12px;color:var(--mut);font-weight:500;margin-inline-start:4px}
+.audit h3{font-size:14px;margin:14px 0 6px;color:var(--warn)}
 .kpi.hero{grid-column:1/-1;background:linear-gradient(135deg,#12372c,#161b24 70%);border-color:#1f5a47}
 .kpi.hero .v{font-size:30px;color:var(--acc)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
@@ -314,6 +315,38 @@ function table(heads,rows,lowIdx){
   return t;
 }
 
+function auditBlock(A,K,cur){
+  var box=el('div','audit');
+  box.appendChild(el('h2',null,'مطابقة الأرقام: من الإجمالي للفعلي'));
+  var r=function(l,o,v){return [l,num(o),num(v)+' '+cur]};
+  var rows=[
+    ['إجمالي شوبيفاي (Gross) قبل الخصم والمرتجع',num(A.all.orders),num(K.gross_sales)+' '+cur],
+    ['كل الأوردرات (قيمة الأصناف وقت الطلب)',num(A.all.orders),num(A.all.gross)+' '+cur],
+    ['ناقص: ملغي ('+num(A.cancelled.orders)+')','\u2066−'+num(A.cancelled.orders)+'\u2069','\u2066−'+num(A.cancelled.gross)+'\u2069 '+cur],
+    ['من غير الملغي',num(A.not_cancelled.orders),num(A.not_cancelled.gross)+' '+cur],
+    ['الفعلي (ناقص صفري وتجريبي، بقيمة بعد التعديل والخصم)',num(A.actual.orders),num(A.actual.value)+' '+cur],
+    ['صافي شوبيفاي = Gross − خصم \u2066'+num(Math.abs(K.discounts))+'\u2069 − مرتجعات \u2066'+num(Math.abs(K.returns))+'\u2069','',num(K.net_sales)+' '+cur]];
+  box.appendChild(table(['البند','أوردرات','القيمة'],rows));
+  box.appendChild(el('div','na-t','متوسط الأوردر: شوبيفاي بيحسبه '+num(K.aov)+' · إجمالي ÷ كل الأوردرات = '+num(A.aov_gross_all)+' · الفعلي = '+num(A.actual.value)+' مقسوم على '+num(A.actual.orders)+' يساوي '+num(A.actual.aov)+' '+cur+'. الفرق بسبب الملغي والتعديلات.'));
+  var ex=[];
+  (A.excluded.names||[]).forEach(function(n){ex.push(n+': '+A.excluded.reasons[n])});
+  (A.zero_value.names||[]).forEach(function(n){ex.push(n+': قيمته الحالية صفر (كله اتشال أو اتردّ)')});
+  if(ex.length){box.appendChild(el('h3',null,'مستبعد من الفعلي'));ex.forEach(function(x){box.appendChild(el('div','na-t',x))})}
+  var C=A.bosta_conflicts;
+  if(C){
+    box.appendChild(el('h3',null,'تعارض بين شوبيفاي وبوسطة'));
+    box.appendChild(el('div','na-t','ملغي في شوبيفاي ومتسلّم في بوسطة: '+(C.cancelled_but_delivered.join('، ')||'—')));
+    box.appendChild(el('div','na-t','صفري ومتسلّم: '+(C.zero_but_delivered.join('، ')||'—')));
+    box.appendChild(el('div','na-t','مرتجع في بوسطة ولسه نشط في شوبيفاي: '+num(C.returned_not_cancelled.length)+' أوردر'));
+    var B=A.actual_by_bosta;
+    box.appendChild(table(['حالة بوسطة (أوردرات فعلية)','أوردرات','القيمة'],[
+      ['متسلّم',num(B.delivered.orders),num(B.delivered.value)+' '+cur],['مرتجع',num(B.returned.orders),num(B.returned.value)+' '+cur],
+      ['غير ناجح',num(B.unsuccessful.orders),num(B.unsuccessful.value)+' '+cur],['جديد',num(B.new.orders),num(B.new.value)+' '+cur],
+      ['مش في قايمة بوسطة',num(B.not_in_bosta.orders),num(B.not_in_bosta.value)+' '+cur]]));
+  }
+  return box;
+}
+
 function render(D){
   var app=document.getElementById('app');app.textContent='';
   var cur=D.meta.currency==='EGP'?'ج.م':D.meta.currency;
@@ -322,17 +355,21 @@ function render(D){
     el('div','sub','آخر '+num(D.meta.days)+' يوم · اتحدّث '+new Date(D.meta.generated_at).toLocaleString('ar-EG-u-nu-latn',{dateStyle:'medium',timeStyle:'short'})));
   app.appendChild(h);
   var K=D.kpis,g=el('div','grid');
-  add(g,kpi('إجمالي المبيعات (Gross) · قبل الخصومات والمرتجعات',num(K.gross_sales),cur,true),
-    kpi('صافي المبيعات (Net)',num(K.net_sales),cur),
-    kpi('المرتجعات',num(Math.abs(K.returns!=null?K.returns:(K.refunds||0))),cur),
-    kpi('الخصومات',num(Math.abs(K.discounts||0)),cur),
-    kpi('الأوردرات',num(K.orders)),
-    kpi('متوسط الأوردر (حسب شوبيفاي)',num(K.aov),cur),
-    kpi('نسبة التحويل',pct(K.conversion_rate)),
-    kpi('أوردرات من راجعين',pct(K.returning_customer_rate)),
-    kpi('الزيارات البشرية (Human sessions)',num(K.sessions)));
+  var A=D.audit;
+  if(A){
+    var X=A.actual;
+    add(g,kpi('المبيعات الفعلية · قيمة الأوردرات الحقيقية بعد التعديل والخصم (من غير الملغي والصفري والتجريبي)',num(X.value),cur,true),
+      kpi('الأوردرات الفعلية',num(X.orders)),
+      kpi('متوسط الأوردر الفعلي = '+num(X.value)+' مقسوم على '+num(X.orders),num(X.aov),cur),
+      kpi('الزيارات البشرية فقط (من غير بوتات)',num(K.sessions)),
+      kpi('نسبة التحويل (حسب شوبيفاي) = أوردرات الجلسات ÷ زيارات بشرية',pct(K.conversion_rate)),
+      kpi('أوردرات فعلية ÷ زيارات بشرية',pct(X.per_human_session)));
+  }else{
+    add(g,kpi('الأوردرات',num(K.orders)),kpi('الزيارات البشرية',num(K.sessions)),kpi('نسبة التحويل',pct(K.conversion_rate)));
+  }
   app.appendChild(g);
 
+  if(A)app.appendChild(auditBlock(A,K,cur));
   app.appendChild(el('h2',null,'التسليم والمرتجعات'));
   app.appendChild(deliveryBlock(D.delivery));
 
