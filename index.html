@@ -127,22 +127,43 @@ function load(){
 
 function kpi(l,v,u,hero){var k=el('div','kpi'+(hero?' hero':''));add(k,el('div','l',l));var d=el('div','v',v);if(u)d.appendChild(el('span','u',u));k.appendChild(d);return k}
 
-function barChart(daily,key,color,fmt){
-  var W=600,H=200,pl=8,pb=24,pt=10,n=daily.length;
-  var svg=se('svg',{viewBox:'0 0 '+W+' '+H,role:'img'});
-  var max=Math.max.apply(null,daily.map(function(d){return d[key]||0}))||1;
-  var bw=(W-pl*2)/n;
-  for(var g=0;g<=3;g++){var y=pt+(H-pt-pb)*g/3;svg.appendChild(se('line',{x1:pl,x2:W-pl,y1:y,y2:y,stroke:'#262e3d','stroke-width':1}))}
-  daily.forEach(function(d,i){
-    var h=(H-pt-pb)*((d[key]||0)/max);
-    // RTL: أحدث يوم على الشمال؟ نخلي الأقدم يمين والأحدث شمال (اتجاه القراءة)
-    var x=W-pl-(i+1)*bw+bw*0.15;
-    var r=se('rect',{x:x,y:H-pb-h,width:bw*0.7,height:Math.max(h,1),rx:2,fill:color});
-    var t=se('title',{});t.textContent=dlabel(d.date)+': '+fmt(d[key]||0);r.appendChild(t);svg.appendChild(r);
-  });
+function lineChart(daily,key,color,fmt){
+  var W=600,H=220,pl=10,pr=10,pb=26,pt=14,n=daily.length;
+  var svg=se('svg',{viewBox:'0 0 '+W+' '+H,role:'img',direction:'ltr'});
+  var vals=daily.map(function(d){return d[key]||0}),max=Math.max.apply(null,vals)||1;
+  var iw=W-pl-pr,ih=H-pt-pb;
+  function X(i){return W-pr-iw*(i/(n-1||1))}  // الأقدم يمين، الأحدث شمال (اتجاه القراءة)
+  function Y(v){return pt+ih*(1-v/max)}
+  for(var g=0;g<=3;g++){var y=pt+ih*g/3;svg.appendChild(se('line',{x1:pl,x2:W-pr,y1:y,y2:y,stroke:'#262e3d','stroke-width':1}));
+    var gl=se('text',{x:pl+2,y:y-3,class:'axis','text-anchor':'start'});gl.textContent=num(Math.round(max*(1-g/3)));svg.appendChild(gl)}
+  var P=vals.map(function(v,i){return [X(i),Y(v)]});
+  // منحنى ناعم (monotone cubic) زي شوبيفاي
+  var dx=[],m=[],t=[];
+  for(var i=0;i<n-1;i++){dx.push(P[i+1][0]-P[i][0]);m.push((P[i+1][1]-P[i][1])/(dx[i]||1))}
+  t.push(m[0]||0);for(i=1;i<n-1;i++){t.push(m[i-1]*m[i]<=0?0:(m[i-1]+m[i])/2)}t.push(m[n-2]||0);
+  var d='M'+P[0][0]+' '+P[0][1];
+  function cl(y){return Math.max(pt,Math.min(H-pb,y))}
+  for(i=0;i<n-1;i++){var h=dx[i]/3;d+=' C'+(P[i][0]+h)+' '+cl(P[i][1]+t[i]*h)+' '+(P[i+1][0]-h)+' '+cl(P[i+1][1]-t[i+1]*h)+' '+P[i+1][0]+' '+P[i+1][1]}
+  var base=H-pb;
+  svg.appendChild(se('path',{d:d+' L'+P[n-1][0]+' '+base+' L'+P[0][0]+' '+base+' Z',fill:color,'fill-opacity':0.12}));
+  svg.appendChild(se('path',{d:d,fill:'none',stroke:color,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'}));
   [0,Math.floor(n/2),n-1].forEach(function(i){
-    var tx=se('text',{x:Math.min(Math.max(W-pl-(i+0.5)*bw,38),W-38),y:H-6,'text-anchor':'middle',class:'axis'});tx.textContent=dlabel(daily[i].date);svg.appendChild(tx)
-  });
+    var tx=se('text',{x:Math.min(Math.max(X(i),38),W-38),y:H-7,'text-anchor':'middle',class:'axis'});tx.textContent=dlabel(daily[i].date);svg.appendChild(tx)});
+  // لمس/مرور: خط عمودي + قيمة اليوم
+  var vl=se('line',{y1:pt,y2:base,stroke:'#8b95a7','stroke-width':1,'stroke-dasharray':'3 3',visibility:'hidden'}),
+      dot=se('circle',{r:4.5,fill:color,stroke:'#0b0e14','stroke-width':2,visibility:'hidden'}),
+      tip=se('text',{class:'axis','text-anchor':'middle',fill:'#e6e9ef',visibility:'hidden','font-size':13});
+  var ov=se('rect',{x:0,y:0,width:W,height:H,fill:'transparent'});
+  svg.appendChild(vl);svg.appendChild(dot);svg.appendChild(tip);svg.appendChild(ov);
+  function show(ev){
+    var r=svg.getBoundingClientRect(),px=(ev.clientX-r.left)/r.width*W;
+    var i=Math.round((W-pr-px)/iw*(n-1));i=Math.max(0,Math.min(n-1,i));
+    vl.setAttribute('x1',P[i][0]);vl.setAttribute('x2',P[i][0]);dot.setAttribute('cx',P[i][0]);dot.setAttribute('cy',P[i][1]);
+    tip.setAttribute('x',Math.min(Math.max(P[i][0],80),W-80));tip.setAttribute('y',Math.max(P[i][1]-10,pt+10));
+    tip.textContent=dlabel(daily[i].date)+' · '+fmt(vals[i]);
+    [vl,dot,tip].forEach(function(e){e.setAttribute('visibility','visible')});
+  }
+  ov.addEventListener('pointermove',show);ov.addEventListener('pointerdown',show);
   return svg;
 }
 
@@ -231,16 +252,28 @@ function deliveryBlock(V){
 }
 
 function rcls(r){return r==null?'':(r>=0.2?'hi':r>=0.1?'mid':'lo')}
-function productsBlock(P,cur){
+function bestList(box,title,list,colorMap){
+  if(!list||!list.length)return;
+  var tot=list.reduce(function(a,x){return a+x.units},0)||1,mx=list[0].units||1;
+  box.appendChild(el('div','verdict',title));
+  list.forEach(function(x){var c=el('div','ch'),row=el('div','row');
+    add(row,el('span',null,x.name),el('span',null,num(x.units)+' قطعة ('+pct(x.units/tot)+') · صافي '+num(x.units_net)));
+    var bar=el('div','bar'),i=el('i','n');i.style.width=(x.units/mx*100)+'%';bar.appendChild(i);add(c,row,bar);box.appendChild(c)});
+}
+function dtable(first,rows,flagFn){
+  return table([first,'اتطلب','صافي','رجع من اتحددت','المرتجع'],rows.map(function(z){
+    var cell=el('span');cell.appendChild(document.createTextNode(z.return_rate==null?'—':pct(z.return_rate)));
+    if(z.flag){cell.appendChild(document.createTextNode(' '));cell.appendChild(el('span','tag','أعلى مرتجع'))}
+    return [z.label,num(z.units)+' ('+pct(z.share)+')',num(z.units_net),num(z.returned)+' من '+num(z.shipped),cell]}),rows.map(function(z){return z.flag}));
+}
+function productsBlock(P,cur,BS){
   var box=el('div','card');
   if(!P||!P.length){box.appendChild(el('div','na-t','مفيش بيانات منتجات'));return box}
   var hasSizes=P[0].sizes!=null;
-  if(hasSizes){
-    var agg={};P.forEach(function(p){(p.sizes||[]).forEach(function(z){var a=agg[z.size]||(agg[z.size]={size:z.size,units:0});a.units+=z.units})});
-    var list=Object.keys(agg).map(function(k){return agg[k]}).sort(function(a,b){return b.units-a.units});
-    var tot=list.reduce(function(a,x){return a+x.units},0)||1,mx=list[0].units||1;
-    box.appendChild(el('div','verdict','المقاسات الأكتر طلباً (كل المنتجات)'));
-    list.forEach(function(x){var c=el('div','ch'),row=el('div','row');add(row,el('span',null,x.size),el('span',null,num(x.units)+' قطعة ('+pct(x.units/tot)+')'));var bar=el('div','bar'),i=el('i','n');i.style.width=(x.units/mx*100)+'%';bar.appendChild(i);add(c,row,bar);box.appendChild(c)});
+  if(hasSizes&&BS){
+    bestList(box,'المقاسات الأكتر طلباً (كل المنتجات)',BS.sizes);
+    bestList(box,'الألوان الأكتر طلباً (كل المنتجات)',BS.colors);
+    box.appendChild(el('div','na-t','"اتطلب" = كل القطع المطلوبة (زي إجمالي المبيعات). "صافي" = من غير الأوردرات الملغية (شامل اللي رجع من بوسطة واتلغى). الإجمالي: '+num(BS.units_ordered)+' اتطلب، '+num(BS.units_net)+' صافي، '+num(BS.orders_cancelled)+' أوردر ملغي من '+num(BS.orders)+'.'));
     box.appendChild(el('div','verdict','المنتجات'));
   }
   P.slice(0,8).forEach(function(p){
@@ -250,16 +283,49 @@ function productsBlock(P,cur){
     if(hasSizes){var rb=el('span','rb '+rcls(p.return_rate),p.return_rate==null?'مرتجع: —':'مرتجع '+pct(p.return_rate));add(ph,rb)}
     d.appendChild(ph);
     if(hasSizes){
-      d.appendChild(el('div','pm','رجع '+num(p.returned)+' من '+num(p.shipped)+' قطعة اتشحنت'+(p.cancelled_units?' · '+num(p.cancelled_units)+' اتلغت قبل الشحن':'')));
+      d.appendChild(el('div','pm','رجع '+num(p.returned)+' من '+num(p.shipped)+' قطعة نتيجتها اتحددت'+(p.cancelled_units?' · '+num(p.cancelled_units)+' اتلغت قبل الشحن':'')));
       var dt=el('details');dt.appendChild(el('summary',null,'تفاصيل المقاسات'));
-      dt.appendChild(table(['المقاس','اتباع','رجع من اتشحن','المرتجع'],(p.sizes||[]).map(function(z){
-        var cell=el('span');cell.appendChild(document.createTextNode(z.return_rate==null?'—':pct(z.return_rate)));if(z.flag){cell.appendChild(document.createTextNode(' '));cell.appendChild(el('span','tag','أعلى مرتجع'))}
-        return [z.size,num(z.units)+' ('+pct(z.share)+')',num(z.returned)+' من '+num(z.shipped),cell]}),(p.sizes||[]).map(function(z){return z.flag})));
+      dt.appendChild(dtable('المقاس',(p.sizes||[]).map(function(z){z.label=z.size;return z})));
       d.appendChild(dt);
+      if(p.colors&&p.colors.length){var dc=el('details');dc.appendChild(el('summary',null,'تفاصيل الألوان'));
+        dc.appendChild(dtable('اللون',p.colors.map(function(z){z.label=z.color;return z})));d.appendChild(dc)}
     }
     box.appendChild(d);
   });
-  if(hasSizes)box.appendChild(el('div','na-t','نسبة المرتجع = القطع اللي رجعت (refund بإرجاع) ÷ القطع اللي اتشحنت. الإلغاء قبل الشحن مش محسوب مرتجع. المقاس بيتعلّم \"أعلى مرتجع\" لو معدله 1.5 ضعف المنتج أو أكتر (وفوق 10 نقاط) وعنده 5 شحنات على الأقل و2 مرتجع. العينة صغيرة، اعتبرها مؤشر مش حكم.'));
+  if(hasSizes)box.appendChild(el('div','na-t','نسبة المرتجع = القطع اللي رجعت (حالة "رجع" في بوسطة) ÷ القطع اللي نتيجتها اتحددت (اتسلّم + رجع + فشل). الأوردر المرتجع بيتحسب كله مرتجع. المقاس بيتعلّم "أعلى مرتجع" لو نسبته أعلى بوضوح من باقي المنتج.'));
+  return box;
+}
+
+function invBlock(D){
+  var box=el('div'),det=D.inventory_detail||[],im=D.meta.inventory||{};
+  var low=(D.inventory||[]).filter(function(x){return x.low});
+  var top=el('div','card');
+  add(top,el('div',low.length?'leak':'leak ok',low.length?'⚠ '+num(low.length)+' صنف (منتج/مقاس/لون) وصل 25% أو أقل من الأصل. وقت الريستوك.':'كل الأصناف فوق 25% من الأصل.'));
+  if(im.total_initial!=null){
+    var sold=im.total_initial-im.total_available,r=im.total_available/(im.total_initial||1);
+    var two=el('div','split'),k1=el('div','kpi n'),k2=el('div','kpi');
+    add(k1,el('div','l','المتاح دلوقتي'),el('div','v',num(im.total_available)),el('div','l','قطعة · '+pct(r)+' من الأصل'));
+    add(k2,el('div','l','الأصل (قبل المبيعات)'),el('div','v',num(im.total_initial)),el('div','l','اتباع صافي '+num(sold)+' قطعة'));
+    add(two,k1,k2);top.appendChild(two);
+  }
+  top.appendChild(el('div','na-t','الأصل = المتاح دلوقتي + صافي اللي اتباع من أول أوردر (بعد استبعاد اللي رجع للمخزون). شوبيفاي مبيدّيش سجل تسويات المخزون، فلو ضفت ستوك بعد كده بيتحسب ضمن الأصل. تقريبي.'));
+  box.appendChild(top);
+  det.forEach(function(p){
+    var c=el('div','card prod'),ph=el('div','ph'),l=el('div');
+    add(l,el('div','pn',p.title),el('div','pm','المتاح '+num(p.available)+' من '+num(p.initial)+' · اتباع '+num(p.sold)+(p.low_variants?' · '+num(p.low_variants)+' صنف ريستوك':'')));
+    add(ph,l,el('span','rb '+(p.remaining_ratio<=0.25?'hi':p.remaining_ratio<=0.5?'mid':'lo'),pct(p.remaining_ratio)));
+    c.appendChild(ph);
+    var bar=el('div','bar'),i=el('i','n');i.style.width=Math.max(p.remaining_ratio*100,1)+'%';bar.appendChild(i);c.appendChild(bar);
+    var dt=el('details');dt.appendChild(el('summary',null,'كل المقاسات والألوان ('+num(p.variants.length)+')'));
+    dt.appendChild(table(['المقاس / اللون','الأصل','اتباع','المتاح','المتبقي'],p.variants.map(function(v){
+      return [v.size+' / '+v.color,num(v.initial),num(v.sold),num(v.available),(function(){var sp=el('span');sp.appendChild(document.createTextNode(pct(v.remaining_ratio)));if(v.low){sp.appendChild(document.createTextNode(' '));sp.appendChild(el('span','tag','ريستوك'))}return sp})()]}),p.variants.map(function(v){return v.low})));
+    c.appendChild(dt);box.appendChild(c);
+  });
+  var ex=[];
+  if(im.merged_duplicates)ex.push(num(im.merged_duplicates)+' نسخة مكررة اتجمّعت');
+  if(im.excluded_inactive_products_variants)ex.push(num(im.excluded_inactive_products_variants)+' من منتجات مش منشورة');
+  if(im.never_stocked_excluded)ex.push(num(im.never_stocked_excluded)+' عمره ما اتباع ومفيش منه ستوك');
+  if(ex.length)box.appendChild(el('div','na-t','مستبعد: '+ex.join(' · ')+'. المعروض: '+num(im.shown_variants)+' صنف.'));
   return box;
 }
 
@@ -308,53 +374,27 @@ function render(D){
   app.appendChild(g);
 
   app.appendChild(el('h2',null,'إجمالي المبيعات يوم بيوم (Gross)'));
-  app.appendChild(add(el('div','card'),barChart(D.daily,'gross','#34d399',function(v){return num(v)+' '+cur})));
+  app.appendChild(add(el('div','card'),lineChart(D.daily,'gross','#34d399',function(v){return num(v)+' '+cur})));
 
   app.appendChild(el('h2',null,'الزيارات يوم بيوم'));
   var hasS=D.daily.some(function(d){return d.sessions!=null});
-  app.appendChild(add(el('div','card'),hasS?barChart(D.daily,'sessions','#60a5fa',num):el('div','na-t','بيانات الزيارات مش متاحة (محتاج read_reports)')));
+  app.appendChild(add(el('div','card'),hasS?lineChart(D.daily,'sessions','#60a5fa',num):el('div','na-t','بيانات الزيارات مش متاحة (محتاج read_reports)')));
 
   app.appendChild(el('h2',null,'التسليم والمرتجعات'));
   app.appendChild(deliveryBlock(D.delivery));
 
-  if(D.traffic_sources&&D.traffic_sources.length){
-    app.appendChild(el('h2',null,'مصادر الزيارات'));
-    var tb=el('div','card'),tsum=D.traffic_sources.reduce(function(a,x){return a+x.sessions},0)||1;
-    tb.appendChild(table(['المصدر','الزيارات','النسبة','التحويل'],D.traffic_sources.map(function(x){return [x.name,num(x.sessions),pct(x.sessions/tsum),pct(x.conversion_rate)]})));
-    app.appendChild(tb);
-  }
   app.appendChild(el('h2',null,'الفانل: العملاء بيقعوا فين؟'));
   app.appendChild(funnel(D.funnel));
 
   app.appendChild(el('h2',null,'عملاء جدد ولا راجعين؟'));
   app.appendChild(custSplit(D.customer_split,cur));
 
-  var cols=el('div','cols'),c1=el('div'),c2=el('div');
-  add(c1,el('h2',null,'القنوات والمصادر (جدد / راجعين)'),barList(D.channels,K.net_sales,cur));
-  add(c2,el('h2',null,'أفضل الحملات (UTM)'),barList(D.campaigns,K.net_sales,cur,'source'));
-  add(cols,c1,c2);app.appendChild(cols);
-
   app.appendChild(el('h2',null,'المنتجات: الإيراد والمقاسات والمرتجع'));
-  app.appendChild(productsBlock(D.products,cur));
+  app.appendChild(productsBlock(D.products,cur,D.best_sellers));
 
-  app.appendChild(el('h2',null,'المخزون'));
-  var inv=D.inventory||[],low=inv.filter(function(x){return x.low});
-  var card=el('div','card');
-  add(card,el('div',low.length?'leak':'leak ok',low.length?'⚠ '+num(low.length)+' منتج وصل 25% أو أقل من المخزون. وقت الريستوك.':'كل المنتجات فوق ٢٥% مخزون.'));
-  var im=D.meta.inventory;
-  if(im){
-    if(im.any_estimated)card.appendChild(el('div','na-t','النسب تقريبية: شوبيفاي مبيحفظش الكمية الأصلية، فالأصل = المتاح + اللي اتباع آخر '+num(D.meta.days)+' يوم (أول تشغيل). بتتظبط مع الوقت.'));
-    var ex=[];
-    if(im.merged_duplicates)ex.push(num(im.merged_duplicates)+' نسخة مكررة اتجمّعت');
-    if(im.excluded_inactive_products_variants)ex.push(num(im.excluded_inactive_products_variants)+' من منتجات مش منشورة (مسودة/مؤرشفة)');
-    if(im.never_stocked_excluded)ex.push(num(im.never_stocked_excluded)+' عمره ما اتباع ومفيش منه ستوك');
-    if(ex.length)card.appendChild(el('div','na-t','مستبعد: '+ex.join(' · ')+'. المعروض: '+num(im.shown_variants)+' صنف (منتج/مقاس/لون).'));
-  }
-  card.appendChild(table(['المنتج','المتاح','المتبقي %','الحالة'],inv.map(function(x){
-    var nm=el('span');nm.appendChild(document.createTextNode(x.title));nm.appendChild(el('div','na-t','الأصل: '+num(x.baseline)));
-    return [nm,num(x.available),pct(x.remaining_ratio),x.low?el('span','tag','ريستوك'):el('span','ok-t','تمام')]}),inv.map(function(x){return x.low})));
-  app.appendChild(card);
-  app.appendChild(el('footer',null,'المتبقي % = المتاح ÷ الكمية الأصلية. أي منتج 25% أو أقل بيتعلّم "ريستوك".'));
+  app.appendChild(el('h2',null,'المخزون: دلوقتي مقابل الأصل'));
+  app.appendChild(invBlock(D));
+  app.appendChild(el('footer',null,'المتبقي % = المتاح ÷ الأصل. أي صنف 25% أو أقل بيتعلّم "ريستوك".'));
 }
 
 load().then(render).catch(function(){
