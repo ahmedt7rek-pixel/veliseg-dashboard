@@ -129,7 +129,7 @@ function kpi(l,v,u,hero){var k=el('div','kpi'+(hero?' hero':''));add(k,el('div',
 
 function funnel(f){
   var box=el('div','card');
-  var steps=[['sessions','الزيارات'],['product_viewed','شاف منتج'],['added_to_cart','حط في السلة'],['reached_checkout','وصل للدفع'],['purchased','أتم الشراء']];
+  var steps=[['sessions','زيارات بشرية'],['product_viewed','شاف منتج'],['added_to_cart','حط في السلة'],['reached_checkout','وصل للدفع'],['purchased','أتم الشراء']];
   if(!f){add(box,el('div','leak ok','بيانات الفانل مش متاحة. محتاج صلاحية read_reports وتشغيل fetch.py.'));
     steps.forEach(function(s){var d=el('div','step');add(d,add(el('div','row'),el('span',null,s[1]),el('span','na-t','مش متاح')),add(el('div','bar na')));box.appendChild(d)});return box}
   var avail=steps.filter(function(s){return f[s[0]]!=null});
@@ -330,7 +330,7 @@ function render(D){
     kpi('متوسط الأوردر (حسب شوبيفاي)',num(K.aov),cur),
     kpi('نسبة التحويل',pct(K.conversion_rate)),
     kpi('أوردرات من راجعين',pct(K.returning_customer_rate)),
-    kpi('الزيارات (Sessions)',num(K.sessions)));
+    kpi('الزيارات البشرية (Human sessions)',num(K.sessions)));
   app.appendChild(g);
 
   app.appendChild(el('h2',null,'التسليم والمرتجعات'));
